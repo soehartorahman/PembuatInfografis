@@ -34,9 +34,9 @@ FOLDER_FONT = os.path.join(BASE_DIR, "fonts")
 # Sidebar Status Sistem
 st.sidebar.header("🛠️ Status Aset Sistem")
 if os.path.exists(BG_FILE):
-    st.sidebar.success("✅ background.png Tersedia")
+    st.sidebar.success("✅ background10th.png Tersedia")
 else:
-    st.sidebar.error("⚠️ background.png tidak ditemukan!")
+    st.sidebar.error("⚠️ background10th.png tidak ditemukan!")
 
 # ==========================================
 # 2. PANEL INPUT ADMIN (USER INTERFACE)
@@ -93,17 +93,33 @@ def fetch_data_from_gdrive():
     except Exception as e:
         raise Exception(f"Gagal koneksi Google Drive: {str(e)}")
 
+def dapatkan_warna_indikator(val, limits, colors):
+    if not limits or not colors: 
+        return "black"
+    try:
+        val = float(val)
+    except (ValueError, TypeError):
+        return "black"
+
+    for i in range(len(limits) - 1):
+        if limits[i] <= val <= limits[i+1]:
+            return colors[i]
+            
+    if val > limits[-1]:
+        return colors[-1]
+    return colors[0]
+
 def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
-    df_clean = df.dropna(subset=[col_name, 'Tanggal']).copy()
-    df_clean = df_clean[pd.to_numeric(df_clean[col_name], errors='coerce').notnull()]
-    df_7 = df_clean.tail(7).copy().reset_index(drop=True)
+    # Ambil 7 baris tanggal terakhir apa adanya (termasuk tanggal kosong saat maintenance)
+    df_valid_tgl = df.dropna(subset=['Tanggal']).copy()
+    df_7 = df_valid_tgl.tail(7).copy().reset_index(drop=True)
+    
+    # Konversi kolom nilai ke numerik (sel kosong otomatis menjadi NaN)
+    df_7[col_name] = pd.to_numeric(df_7[col_name], errors='coerce')
     
     x = np.arange(len(df_7))
-    y = df_7[col_name].astype(float).values
+    y = df_7[col_name].values
     
-    # -------------------------------------------------------------
-    # PEMROSESAN TANGGAL KHUSUS FORMAT INDONESIA ("1 Oktober 2026")
-    # -------------------------------------------------------------
     bulan_id = {
         'januari': 1, 'februari': 2, 'maret': 3, 'april': 4,
         'mei': 5, 'juni': 6, 'juli': 7, 'agustus': 8,
@@ -126,17 +142,14 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
         else:
             parsed_dates.append({'day': tgl_clean, 'month_num': None, 'raw': tgl_clean})
 
-    # Cek apakah dalam 7 hari terdapat lebih dari 1 bulan berbeda
     months_in_7 = set(p['month_num'] for p in parsed_dates if p['month_num'] is not None)
     
     formatted_dates = []
     for p in parsed_dates:
-        # Jika ada pergantian bulan (misal September -> Oktober), tampilkan "25 Sep", "1 Okt"
         if len(months_in_7) > 1 and p['month_num'] is not None:
             formatted_dates.append(f"{p['day']} {bulan_singkat.get(p['month_num'], '')}")
         else:
             formatted_dates.append(p['day'])
-    # -------------------------------------------------------------
 
     fig, ax = plt.subplots(figsize=(7, 2.775), dpi=300)
     fig.patch.set_alpha(0.0)
@@ -146,6 +159,10 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
         for i in range(len(df_7) - 1):
             y_start = y[i]
             y_end = y[i+1]
+            
+            # Lewati menggambar garis jika salah satu titik kosong (NaN)
+            if np.isnan(y_start) or np.isnan(y_end):
+                continue
             
             c_start = dapatkan_warna_indikator(y_start, batas_nilai, warna_list)
             c_end = dapatkan_warna_indikator(y_end, batas_nilai, warna_list)
@@ -166,15 +183,17 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
     else:
         ax.plot(x, y, color="#e67e22", linewidth=4, zorder=2)
 
-    max_y_val = max(y) if len(y) > 0 and max(y) > 0 else 50
+    max_y_val = np.nanmax(y) if not np.all(np.isnan(y)) and np.nanmax(y) > 0 else 50
     for idx in range(len(df_7)):
         val = y[idx]
+        # Lewati menggambar titik dan label jika data kosong (NaN)
+        if np.isnan(val):
+            continue
+            
         pt_color = "#e67e22" 
         if batas_nilai and warna_list:
-            for b_idx in range(len(batas_nilai)-1):
-                if batas_nilai[b_idx] <= val <= batas_nilai[b_idx+1]:
-                    pt_color = dapatkan_warna_indikator(val, batas_nilai, warna_list)
-                    
+            pt_color = dapatkan_warna_indikator(val, batas_nilai, warna_list)
+            
         ax.scatter(x[idx], val, color=pt_color, edgecolor='black', s=90, zorder=3)
         ax.text(x[idx], val + (max_y_val * 0.05), f"{int(val)}", ha='center', va='bottom', fontsize=11, weight='bold', color='black')
 
@@ -197,23 +216,6 @@ def format_jam_otomatis(jam_str):
         waktu_akhir = waktu_awal + datetime.timedelta(minutes=10)
         return f"{waktu_awal.strftime('%H:%M')} - {waktu_akhir.strftime('%H:%M')} WITA"
     except Exception: return f"{jam_str} WITA"
-
-def dapatkan_warna_indikator(val, limits, colors):
-    if not limits or not colors: 
-        return "black"
-    try:
-        val = float(val)
-    except (ValueError, TypeError):
-        return "black"
-
-    for i in range(len(limits) - 1):
-        if limits[i] <= val <= limits[i+1]:
-            return colors[i]
-            
-    # Jika melebihi batas paling atas
-    if val > limits[-1]:
-        return colors[-1]
-    return colors[0]
 
 def draw_justified_himbauan_dynamic(draw, text, start_x, start_y, max_width, max_height, w_dasar, w_hl):
     target_font_size = 24  
@@ -306,7 +308,6 @@ def draw_justified_himbauan_dynamic(draw, text, start_x, start_y, max_width, max
             curr_x += draw.textbbox((0, 0), text_val, font=f_type)[2]
         curr_y += line_h + 12
 
-# Fungsi Hitung Kategori Khusus PM2.5 (Standar BMKG Terbaru)
 def hitung_kategori_pm25(nilai):
     try:
         nilai = float(nilai) 
@@ -324,7 +325,6 @@ def hitung_kategori_pm25(nilai):
     else:
         return "Berbahaya"
 
-# Fungsi Hitung Kategori Khusus PM10 (Standar ISPU KLHK/BMKG)
 def hitung_kategori_pm10(nilai):
     try:
         nilai = float(nilai) 
@@ -369,6 +369,7 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                 col_tanggal = "Tanggal"
                 col_cuaca   = "Cuaca"
 
+                # Ambil data valid terakhir untuk nilai panel kanan
                 df_valid = df.dropna(subset=[col_pm10, col_pm25, col_pm1]).copy()
                 df_valid = df_valid[pd.to_numeric(df_valid[col_pm10], errors='coerce').notnull()]
                 df_valid = df_valid[pd.to_numeric(df_valid[col_pm25], errors='coerce').notnull()]
@@ -380,7 +381,7 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                     "#2980b9",  # Sedang (Biru)
                     "#f1c40f",  # Tidak Sehat (Kuning)
                     "#e74c3c",  # Sangat Tidak Sehat (Merah)
-                    "#000000"   # Berbahaya (Hitam)
+                    "#8e44ad"   # Berbahaya (Ungu/Hitam)
                 ]
 
                 lim_pm10 = [0, 50, 150, 350, 420, 500]
@@ -484,18 +485,15 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                         draw.rectangle([unit_x - 10, unit_y - 4, unit_x + unit_w + 10, unit_y + unit_h + 6], fill=c_formatting)
                         draw.text((unit_x, unit_y), txt_unit, font=font_unit, fill="white")
 
-                # Memproses Justified Teks dengan Warna Pilihan User dari Web UI
                 draw_justified_himbauan_dynamic(draw, txt_himbauan, 8.3, 1590, 800, 250, warna_dasar, warna_highlight)
 
                 nama_file_aman = str(hari_h[col_tanggal]).replace(' ', '_').replace('/', '-')
                 nama_output = f"Infografis_Harian_{nama_file_aman}.png"
                 nama_output_path = os.path.join(BASE_DIR, nama_output)
                 
-                # Simpan final image
                 final_img = base_img.convert("RGB")
                 final_img.save(nama_output_path)
 
-                # Hapus file grafik temporary
                 for f_temp in [chart_pm10_path, chart_pm25_path, chart_pm1_path]:
                     if os.path.exists(f_temp): os.remove(f_temp)
 
@@ -504,9 +502,8 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                 img_byte_arr = img_byte_arr.getvalue()
                         
                 st.write("---")
-                st.subheader("📝 Narasi Otomatis untuk WhatsApp")
+                st.subheader("📝 Narasi Otomatis untuk WhatsApp / Telegram")
     
-                # 🔹 A. Mengambil Hari & Tanggal Otomatis Saat Ini dalam Bahasa Indonesia
                 nama_hari = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
                 nama_bulan = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
                 
@@ -515,43 +512,34 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                 bulan_id = nama_bulan[waktu_sekarang.month]
                 tgl_info = f"{hari_id}, {waktu_sekarang.day:02d} {bulan_id} {waktu_sekarang.year}"
     
-                # 🔹 B. Mengambil Nilai Riil PM & Cuaca dari baris terakhir DataFrame
                 pm1_val = int(hari_h[col_pm1])
                 pm25_val = int(hari_h[col_pm25])
                 pm10_val = int(hari_h[col_pm10])
                 cuaca_val = hari_h[col_cuaca]
     
-                # 🔹 C. Mengambil Nilai Tertinggi 7 Harian & Waktu Pengamatan Berdasarkan Waktu yang Ditambah 10 Menit (+10)
                 try:
-                    df['PM1'] = pd.to_numeric(df['PM1'], errors='coerce')
-                    df['PM2.5'] = pd.to_numeric(df['PM2.5'], errors='coerce')
-                    df['PM10'] = pd.to_numeric(df['PM10'], errors='coerce')
-
-                    df_bersih = df.dropna(subset=['PM1', 'Tanggal'])
-
-                    df_7harian = df_bersih.tail(7).copy()
+                    # Ambil 7 baris terakhir berdasarkan kolom Tanggal (termasuk saat maintenance)
+                    df_7harian = df.dropna(subset=['Tanggal']).tail(7).copy()
+                    df_7harian['PM1'] = pd.to_numeric(df_7harian['PM1'], errors='coerce')
+                    df_7harian['PM2.5'] = pd.to_numeric(df_7harian['PM2.5'], errors='coerce')
+                    df_7harian['PM10'] = pd.to_numeric(df_7harian['PM10'], errors='coerce')
     
-                    max_pm1_val = df_7harian['PM1'].max()
-                    max_pm25_val = df_7harian['PM2.5'].max()
-                    max_pm10_val = df_7harian['PM10'].max()
+                    max_pm1_val = df_7harian['PM1'].max(skipna=True)
+                    max_pm25_val = df_7harian['PM2.5'].max(skipna=True)
+                    max_pm10_val = df_7harian['PM10'].max(skipna=True)
     
-                    tgl_max_pm1 = df_7harian.loc[df_7harian['PM1'].idxmax(), 'Tanggal']
-                    tgl_max_pm25 = df_7harian.loc[df_7harian['PM2.5'].idxmax(), 'Tanggal']
-                    tgl_max_pm10 = df_7harian.loc[df_7harian['PM10'].idxmax(), 'Tanggal']
+                    tgl_max_pm1 = df_7harian.loc[df_7harian['PM1'].idxmax(skipna=True), 'Tanggal']
+                    tgl_max_pm25 = df_7harian.loc[df_7harian['PM2.5'].idxmax(skipna=True), 'Tanggal']
+                    tgl_max_pm10 = df_7harian.loc[df_7harian['PM10'].idxmax(skipna=True), 'Tanggal']
     
                     max_pm1 = f"{int(max_pm1_val)} µgram/m3 tanggal {tgl_max_pm1}"
                     max_pm25 = f"{int(max_pm25_val)} µgram/m3 tanggal {tgl_max_pm25}"
                     max_pm10 = f"{int(max_pm10_val)} µgram/m3 tanggal {tgl_max_pm10}"
                     
-                    # Konversi otomatis ke format +10 menit dengan WITA
                     waktu_info_pm1 = format_jam_otomatis(hari_h[col_jam_pm1])
                     waktu_info_pm25 = format_jam_otomatis(hari_h[col_jam_pm25])
                     waktu_info_pm10 = format_jam_otomatis(hari_h[col_jam_pm10])
                 except Exception as e:
-                    import traceback
-                    st.error(f"Blok TRY gagal karena error: {e}")
-                    st.code(traceback.format_exc())
-                    
                     max_pm1 = f"{int(pm1_val)} µgram/m3 tanggal {hari_h[col_tanggal]}"
                     max_pm25 = f"{int(pm25_val)} µgram/m3 tanggal {hari_h[col_tanggal]}"
                     max_pm10 = f"{int(pm10_val)} µgram/m3 tanggal {hari_h[col_tanggal]}"
@@ -560,11 +548,9 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                     waktu_info_pm25 = format_jam_otomatis("15:00")
                     waktu_info_pm10 = format_jam_otomatis("15:00")
 
-                # Memisahkan kategori perhitungan logika khusus masing-masing parameter
                 kat_pm25 = hitung_kategori_pm25(pm25_val)
                 kat_pm10 = hitung_kategori_pm10(pm10_val)
 
-                # 🔹 F. Merakit Template Teks WhatsApp
                 teks_wa = f"""*Informasi Kualitas Udara Kota Palu Harian*
 
 🗓️ {tgl_info}
@@ -628,8 +614,6 @@ if st.session_state['gambar_infografis'] is not None:
 # ==========================================
 # 5. FUNGSI & TOMBOL KIRIM TELEGRAM
 # ==========================================
-
-# 1. Definisi Fungsi Kirim Telegram
 def kirim_ke_telegram(token, chat_id, pesan_teks, gambar_bytes):
     try:
         url_photo = f"https://api.telegram.org/bot{token}/sendPhoto"
@@ -644,12 +628,10 @@ def kirim_ke_telegram(token, chat_id, pesan_teks, gambar_bytes):
     except Exception as e:
         return {"ok": False, "description": str(e)}
 
-# 2. UI Tombol Kirim di Dashboard Streamlit
 if st.session_state['gambar_infografis'] is not None:
     st.markdown("---")
     st.subheader("📲 Kirim Langsung ke Channel Telegram")
     
-    # Token & Chat ID milik kamu yang sudah dikonfigurasi:
     TELEGRAM_TOKEN = "8874117089:AAF3nRjb4_aU1D04TJADhsX7v8Jn7_y7R28"
     TELEGRAM_CHAT_ID = "-1004416837944"
 
@@ -667,4 +649,3 @@ if st.session_state['gambar_infografis'] is not None:
                 st.balloons()
             else:
                 st.error(f"⚠️ Gagal mengirim ke Telegram: {hasil.get('description')}")
-
