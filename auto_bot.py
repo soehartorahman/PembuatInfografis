@@ -15,7 +15,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "8874117089:AAF3nRjb4_aU1D04TJ
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "-1004416837944")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-BG_FILE = os.path.join(BASE_DIR, "background10th.png")
+BG_FILE = os.path.join(BASE_DIR, "backgroundbaik10th.png")
 FOLDER_ICON = os.path.join(BASE_DIR, "icons_cuaca")
 FOLDER_FONT = os.path.join(BASE_DIR, "fonts")
 
@@ -82,12 +82,12 @@ def format_jam_otomatis(jam_str):
     except Exception: return f"{jam_str} WITA"
 
 def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
-    df_clean = df.dropna(subset=[col_name, 'Tanggal']).copy()
-    df_clean = df_clean[pd.to_numeric(df_clean[col_name], errors='coerce').notnull()]
-    df_7 = df_clean.tail(7).copy().reset_index(drop=True)
+    df_valid_tgl = df.dropna(subset=['Tanggal']).copy()
+    df_7 = df_valid_tgl.tail(7).copy().reset_index(drop=True)
+    df_7[col_name] = pd.to_numeric(df_7[col_name], errors='coerce')
     
     x = np.arange(len(df_7))
-    y = df_7[col_name].astype(float).values
+    y = df_7[col_name].values
     
     bulan_id = {'januari': 1, 'februari': 2, 'maret': 3, 'april': 4, 'mei': 5, 'juni': 6, 'juli': 7, 'agustus': 8, 'september': 9, 'oktober': 10, 'november': 11, 'desember': 12}
     bulan_singkat = {1: 'Jan', 2: 'Feb', 3: 'Mar', 4: 'Apr', 5: 'Mei', 6: 'Jun', 7: 'Jul', 8: 'Agu', 9: 'Sep', 10: 'Okt', 11: 'Nov', 12: 'Des'}
@@ -120,6 +120,9 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
     if batas_nilai and warna_list:
         for i in range(len(df_7) - 1):
             y_start, y_end = y[i], y[i+1]
+            if np.isnan(y_start) or np.isnan(y_end):
+                continue
+            
             c_start = dapatkan_warna_indikator(y_start, batas_nilai, warna_list)
             c_end = dapatkan_warna_indikator(y_end, batas_nilai, warna_list)
             
@@ -136,9 +139,11 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
     else:
         ax.plot(x, y, color="#e67e22", linewidth=4, zorder=2)
 
-    max_y_val = max(y) if len(y) > 0 and max(y) > 0 else 50
+    max_y_val = np.nanmax(y) if not np.all(np.isnan(y)) and np.nanmax(y) > 0 else 50
     for idx in range(len(df_7)):
         val = y[idx]
+        if np.isnan(val):
+            continue
         pt_color = dapatkan_warna_indikator(val, batas_nilai, warna_list) if batas_nilai else "#e67e22"
         ax.scatter(x[idx], val, color=pt_color, edgecolor='black', s=90, zorder=3)
         ax.text(x[idx], val + (max_y_val * 0.05), f"{int(val)}", ha='center', va='bottom', fontsize=11, weight='bold', color='black')
@@ -154,6 +159,97 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
     plt.savefig(output_name, transparent=True, bbox_inches='tight')
     plt.close()
 
+def draw_justified_himbauan_dynamic(draw, text, start_x, start_y, max_width, max_height, w_dasar, w_hl):
+    target_font_size = 24  
+    lines_data = []
+    
+    while target_font_size >= 12:
+        font_regular = get_font("PublicSans-Regular.ttf", target_font_size)
+        font_bold    = get_font("PublicSans-Bold.ttf", target_font_size)
+        
+        lines_data = []
+        paragraphs = text.split('\n')
+        spacing_y = 10
+        
+        for para in paragraphs:
+            if not para.strip(): continue
+            is_bullet = para.strip().startswith('•')
+            clean_para = para.strip()[1:].strip() if is_bullet else para.strip()
+            
+            tokens = []
+            inside = False
+            current = ""
+            for char in clean_para:
+                if char == '[':
+                    if current: tokens.append((current, False))
+                    current = ""
+                    inside = True
+                elif char == ']':
+                    if current: tokens.append((current, True))
+                    current = ""
+                    inside = False
+                else:
+                    current += char
+            if current: tokens.append((current, inside))
+            
+            bullet_prefix = "• " if is_bullet else ""
+            prefix_w = draw.textbbox((0, 0), bullet_prefix, font=font_bold)[2] if is_bullet else 0
+            indent_w = prefix_w + 10 if is_bullet else 0
+            
+            current_line_tokens = []
+            current_w = indent_w
+            
+            for token_text, is_highlight in tokens:
+                words = token_text.split(' ')
+                for i, word in enumerate(words):
+                    if i > 0 or not token_text.startswith(' '):
+                        word_to_test = " " + word if current_line_tokens else word
+                    else:
+                        word_to_test = word
+                        
+                    f_active = font_bold if is_highlight else font_regular
+                    word_w = draw.textbbox((0, 0), word_to_test, font=f_active)[2]
+                    
+                    if current_w + word_w <= max_width:
+                        current_line_tokens.append((word_to_test, is_highlight))
+                        current_w += word_w
+                    else:
+                        if current_line_tokens:
+                            lines_data.append((current_line_tokens, is_bullet, indent_w))
+                        current_line_tokens = [(word, is_highlight)]
+                        current_w = indent_w + draw.textbbox((0, 0), word, font=f_active)[2]
+                        is_bullet = False
+                        
+            if current_line_tokens:
+                lines_data.append((current_line_tokens, is_bullet, indent_w))
+        
+        line_h = draw.textbbox((0, 0), "Hg", font=font_bold)[3] - draw.textbbox((0, 0), "Hg", font=font_bold)[1]
+        total_height = len(lines_data) * (line_h + spacing_y)
+        
+        if total_height <= max_height:
+            break
+        target_font_size -= 1  
+
+    font_regular = get_font("PublicSans-Regular.ttf", target_font_size)
+    font_bold    = get_font("PublicSans-Bold.ttf", target_font_size)
+    line_h = draw.textbbox((0, 0), "Hg", font=font_bold)[3] - draw.textbbox((0, 0), "Hg", font=font_bold)[1]
+    
+    curr_y = start_y
+    for tokens_list, has_bullet, left_indent in lines_data:
+        curr_x = start_x
+        if has_bullet:
+            draw.text((curr_x, curr_y), "•", font=font_bold, fill=w_dasar)
+            curr_x += left_indent
+        else:
+            curr_x = start_x + left_indent
+            
+        for text_val, highlight_flag in tokens_list:
+            f_type = font_bold if highlight_flag else font_regular
+            f_color = w_hl if highlight_flag else w_dasar
+            draw.text((curr_x, curr_y), text_val, font=f_type, fill=f_color)
+            curr_x += draw.textbbox((0, 0), text_val, font=f_type)[2]
+        curr_y += line_h + 12
+
 def main():
     df = fetch_data_from_gdrive()
     df.columns = df.columns.str.strip()
@@ -166,7 +262,6 @@ def main():
     hari_h = df_valid.iloc[-1]
     tgl_terakhir = str(hari_h['Tanggal']).strip()
 
-    # Cek apakah tanggal ini sudah pernah terkirim
     log_file = os.path.join(BASE_DIR, "last_sent.txt")
     if os.path.exists(log_file):
         with open(log_file, "r") as f:
@@ -264,17 +359,21 @@ def main():
             draw.rectangle([unit_x - 10, unit_y - 4, unit_x + unit_w + 10, unit_y + unit_h + 6], fill=c_formatting)
             draw.text((unit_x, unit_y), txt_unit, font=font_unit, fill="white")
 
-    # Render Gambar ke Bytes
+    default_advice = (
+        "• Menggunakan masker apabila berada di area [padat lalu lintas] dan area luas yang kering untuk [terlindungi dari debu].\n"
+        "• [Tidak membakar sampah] rumah tangga di halaman rumah karena asap dan baunya dapat [mencemari udara] dan mengganggu lingkungan sekitar.\n"
+        "• Nilai [ISPU>100] (Status Tidak Sehat), maka masyarakat diminta [mengurangi aktivitas di luar ruangan]."
+    )
+    draw_justified_himbauan_dynamic(draw, default_advice, 8.3, 1590, 800, 250, "#1C5360", "#FF0000")
+
     final_img = base_img.convert("RGB")
     img_byte_arr = io.BytesIO()
     final_img.save(img_byte_arr, format='PNG')
     img_bytes = img_byte_arr.getvalue()
 
-    # Hapus file temporary
     for f_temp in [chart_pm10_path, chart_pm25_path, chart_pm1_path]:
         if os.path.exists(f_temp): os.remove(f_temp)
 
-    # Buat Pesan Telegram
     nama_hari = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
     nama_bulan = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
     waktu_sekarang = datetime.datetime.now()
@@ -282,6 +381,20 @@ def main():
 
     pm1_val, pm25_val, pm10_val = int(hari_h['PM1']), int(hari_h['PM2.5']), int(hari_h['PM10'])
     kat_pm25, kat_pm10 = hitung_kategori_pm25(pm25_val), hitung_kategori_pm10(pm10_val)
+
+    try:
+        df_7harian = df.dropna(subset=['Tanggal']).tail(7).copy()
+        df_7harian['PM1'] = pd.to_numeric(df_7harian['PM1'], errors='coerce')
+        df_7harian['PM2.5'] = pd.to_numeric(df_7harian['PM2.5'], errors='coerce')
+        df_7harian['PM10'] = pd.to_numeric(df_7harian['PM10'], errors='coerce')
+
+        max_pm1 = f"{int(df_7harian['PM1'].max(skipna=True))} µgram/m3 tanggal {df_7harian.loc[df_7harian['PM1'].idxmax(skipna=True), 'Tanggal']}"
+        max_pm25 = f"{int(df_7harian['PM2.5'].max(skipna=True))} µgram/m3 tanggal {df_7harian.loc[df_7harian['PM2.5'].idxmax(skipna=True), 'Tanggal']}"
+        max_pm10 = f"{int(df_7harian['PM10'].max(skipna=True))} µgram/m3 tanggal {df_7harian.loc[df_7harian['PM10'].idxmax(skipna=True), 'Tanggal']}"
+    except Exception:
+        max_pm1 = f"{pm1_val} µgram/m3 tanggal {hari_h['Tanggal']}"
+        max_pm25 = f"{pm25_val} µgram/m3 tanggal {hari_h['Tanggal']}"
+        max_pm10 = f"{pm10_val} µgram/m3 tanggal {hari_h['Tanggal']}"
 
     teks_msg = f"""*Informasi Kualitas Udara Kota Palu Harian*
 
@@ -291,16 +404,28 @@ def main():
    PM10: {format_jam_otomatis(hari_h['Jam_PM10'])}
 🏠 Jl. Sapta Marga, Kel. Birobuli Utara, Kec. Palu Selatan
 
-Hasil pemantauan kualitas udara partikulat:
+Hasil pemantauan kualitas udara partikulat sebagai berikut:
+
 PM1 = {pm1_val} µgram/m3 
 PM2.5 = {pm25_val} µgram/m3 (*{kat_pm25}*)
 PM10  = {pm10_val} µgram/m3 (*{kat_pm10}*)
 Kondisi Cuaca = *{hari_h['Cuaca']}*
 
+Nilai Pengamatan Tertinggi 7 Harian:
+PM1 = {max_pm1}
+PM2.5 = {max_pm25}
+PM10 = {max_pm10}
+
+‼️ Himbauan ‼️
+
+1. Menggunakan masker untuk terlindungi dari debu.
+2. Tidak membakar sampah di halaman rumah.
+3. Apabila Nilai ISPU>100, masyarakat mengurangi aktivitas di luar ruangan.
+
 Salam,
+
 *Stasiun Pemantau Atmosfer Global Lore Lindu Bariri*"""
 
-    # Send to Telegram
     url_photo = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
     files = {'photo': ('infografis.png', img_bytes, 'image/png')}
     data = {'chat_id': TELEGRAM_CHAT_ID, 'caption': teks_msg, 'parse_mode': 'Markdown'}
