@@ -15,7 +15,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "8874117089:AAF3nRjb4_aU1D04TJ
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "-1004416837944")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-BG_FILE = os.path.join(BASE_DIR, "backgroundbaik10th.png")
+BG_FILE = os.path.join(BASE_DIR, "background10th.png")
 FOLDER_ICON = os.path.join(BASE_DIR, "icons_cuaca")
 FOLDER_FONT = os.path.join(BASE_DIR, "fonts")
 
@@ -82,8 +82,22 @@ def format_jam_otomatis(jam_str):
     except Exception: return f"{jam_str} WITA"
 
 def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
-    df_valid_tgl = df.dropna(subset=['Tanggal']).copy()
-    df_7 = df_valid_tgl.tail(7).copy().reset_index(drop=True)
+    # 1. Abaikan baris tanpa teks tanggal
+    df_temp = df.dropna(subset=['Tanggal']).copy()
+    s_pm1 = pd.to_numeric(df_temp['PM1'], errors='coerce')
+    s_pm25 = pd.to_numeric(df_temp['PM2.5'], errors='coerce')
+    s_pm10 = pd.to_numeric(df_temp['PM10'], errors='coerce')
+    
+    # 2. Potong tabel sampai baris terakhir yang sudah memiliki data (abaikan tanggal masa depan)
+    mask_terisi = s_pm1.notnull() | s_pm25.notnull() | s_pm10.notnull()
+    if mask_terisi.any():
+        idx_terakhir = df_temp[mask_terisi].index[-1]
+        df_sampai_hari_h = df_temp.loc[:idx_terakhir].copy()
+    else:
+        df_sampai_hari_h = df_temp.copy()
+
+    # 3. Ambil 7 hari kalender terakhir sampai Hari H (data kosong maintenance di tengah tetap masuk)
+    df_7 = df_sampai_hari_h.tail(7).copy().reset_index(drop=True)
     df_7[col_name] = pd.to_numeric(df_7[col_name], errors='coerce')
     
     x = np.arange(len(df_7))
@@ -383,7 +397,10 @@ def main():
     kat_pm25, kat_pm10 = hitung_kategori_pm25(pm25_val), hitung_kategori_pm10(pm10_val)
 
     try:
-        df_7harian = df.dropna(subset=['Tanggal']).tail(7).copy()
+        # Potong tabel sampai baris Hari H agar tanggal kosong masa depan tidak ikut dihitung
+        df_sampai_hari_h = df.loc[:hari_h.name].dropna(subset=['Tanggal']).copy()
+        df_7harian = df_sampai_hari_h.tail(7).copy()
+
         df_7harian['PM1'] = pd.to_numeric(df_7harian['PM1'], errors='coerce')
         df_7harian['PM2.5'] = pd.to_numeric(df_7harian['PM2.5'], errors='coerce')
         df_7harian['PM10'] = pd.to_numeric(df_7harian['PM10'], errors='coerce')
