@@ -27,7 +27,7 @@ st.markdown("---")
 
 # Direktori Dasar Aset
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-BG_FILE = os.path.join(BASE_DIR, "backgroundbaik10th.png")
+BG_FILE = os.path.join(BASE_DIR, "background10th.png")
 FOLDER_ICON = os.path.join(BASE_DIR, "icons_cuaca")
 FOLDER_FONT = os.path.join(BASE_DIR, "fonts")
 
@@ -110,11 +110,22 @@ def dapatkan_warna_indikator(val, limits, colors):
     return colors[0]
 
 def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
-    # Ambil 7 baris tanggal terakhir apa adanya (termasuk tanggal kosong saat maintenance)
-    df_valid_tgl = df.dropna(subset=['Tanggal']).copy()
-    df_7 = df_valid_tgl.tail(7).copy().reset_index(drop=True)
+    # 1. Abaikan baris tanpa teks tanggal
+    df_temp = df.dropna(subset=['Tanggal']).copy()
+    s_pm1 = pd.to_numeric(df_temp['PM1'], errors='coerce')
+    s_pm25 = pd.to_numeric(df_temp['PM2.5'], errors='coerce')
+    s_pm10 = pd.to_numeric(df_temp['PM10'], errors='coerce')
     
-    # Konversi kolom nilai ke numerik (sel kosong otomatis menjadi NaN)
+    # 2. Potong tabel sampai baris terakhir yang sudah memiliki data (abaikan tanggal masa depan)
+    mask_terisi = s_pm1.notnull() | s_pm25.notnull() | s_pm10.notnull()
+    if mask_terisi.any():
+        idx_terakhir = df_temp[mask_terisi].index[-1]
+        df_sampai_hari_h = df_temp.loc[:idx_terakhir].copy()
+    else:
+        df_sampai_hari_h = df_temp.copy()
+
+    # 3. Ambil 7 hari kalender terakhir sampai Hari H (data kosong maintenance di tengah tetap masuk)
+    df_7 = df_sampai_hari_h.tail(7).copy().reset_index(drop=True)
     df_7[col_name] = pd.to_numeric(df_7[col_name], errors='coerce')
     
     x = np.arange(len(df_7))
@@ -160,7 +171,7 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
             y_start = y[i]
             y_end = y[i+1]
             
-            # Lewati menggambar garis jika salah satu titik kosong (NaN)
+            # Putus segmen garis jika salah satu tanggal kosong saat maintenance
             if np.isnan(y_start) or np.isnan(y_end):
                 continue
             
@@ -186,7 +197,7 @@ def buat_grafik_conditional(df, col_name, batas_nilai, warna_list, output_name):
     max_y_val = np.nanmax(y) if not np.all(np.isnan(y)) and np.nanmax(y) > 0 else 50
     for idx in range(len(df_7)):
         val = y[idx]
-        # Lewati menggambar titik dan label jika data kosong (NaN)
+        # Jangan gambar titik & angka pada hari yang kosong (NaN)
         if np.isnan(val):
             continue
             
@@ -369,7 +380,7 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                 col_tanggal = "Tanggal"
                 col_cuaca   = "Cuaca"
 
-                # Ambil data valid terakhir untuk nilai panel kanan
+                # Ambil baris valid terakhir untuk indikator Hari H di panel kanan
                 df_valid = df.dropna(subset=[col_pm10, col_pm25, col_pm1]).copy()
                 df_valid = df_valid[pd.to_numeric(df_valid[col_pm10], errors='coerce').notnull()]
                 df_valid = df_valid[pd.to_numeric(df_valid[col_pm25], errors='coerce').notnull()]
@@ -518,8 +529,10 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                 cuaca_val = hari_h[col_cuaca]
     
                 try:
-                    # Ambil 7 baris terakhir berdasarkan kolom Tanggal (termasuk saat maintenance)
-                    df_7harian = df.dropna(subset=['Tanggal']).tail(7).copy()
+                    # Potong tabel sampai baris Hari H agar tanggal kosong masa depan tidak ikut dihitung
+                    df_sampai_hari_h = df.loc[:hari_h.name].dropna(subset=['Tanggal']).copy()
+                    df_7harian = df_sampai_hari_h.tail(7).copy()
+
                     df_7harian['PM1'] = pd.to_numeric(df_7harian['PM1'], errors='coerce')
                     df_7harian['PM2.5'] = pd.to_numeric(df_7harian['PM2.5'], errors='coerce')
                     df_7harian['PM10'] = pd.to_numeric(df_7harian['PM10'], errors='coerce')
@@ -539,7 +552,7 @@ if st.button("🚀 GENERATE INFOGRAFIS ONLINE", type="primary", use_container_wi
                     waktu_info_pm1 = format_jam_otomatis(hari_h[col_jam_pm1])
                     waktu_info_pm25 = format_jam_otomatis(hari_h[col_jam_pm25])
                     waktu_info_pm10 = format_jam_otomatis(hari_h[col_jam_pm10])
-                except Exception as e:
+                except Exception:
                     max_pm1 = f"{int(pm1_val)} µgram/m3 tanggal {hari_h[col_tanggal]}"
                     max_pm25 = f"{int(pm25_val)} µgram/m3 tanggal {hari_h[col_tanggal]}"
                     max_pm10 = f"{int(pm10_val)} µgram/m3 tanggal {hari_h[col_tanggal]}"
